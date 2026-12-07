@@ -1,10 +1,11 @@
 """korean-writing skill 의 「쓰지 않는 표현」을 강제하는 hook.
 
 Stop        : 에이전트의 마지막 답에 막는 표현이 있거나 답이 거의 영어면 다시 쓰게 한다.
+              파일을 고친 턴인데 답에 「남은 일:」 줄이 없어도 다시 쓰게 한다.
 PreToolUse  : 글 파일(Edit · Write)에 막는 표현을 새로 넣으면 저장을 막는다.
               막지 않을 때는 세션의 첫 한국어 글 저장에 원칙을, 다시 볼 표현이 있으면 그 목록을 붙인다.
 검사한 결과는 모두 LOG 파일(jsonl)에 한 줄씩 남는다. 경로는 환경 변수 KOREAN_WRITING_LOG 로 바꿀 수 있다.
-표현 목록을 바꾸면 ~/.claude/skills/korean-writing/SKILL.md 의 표도 같이 바꾼다.
+표현 목록을 바꾸면 skills/korean-writing/SKILL.md 의 표도 같이 바꾼다.
 """
 import json
 import os
@@ -15,7 +16,7 @@ from datetime import datetime
 
 LOG = os.environ.get("KOREAN_WRITING_LOG", os.path.join(os.path.expanduser("~"), ".claude", "korean-writing-hits.jsonl"))
 TEXT_EXT = {".cpp", ".h", ".hpp", ".rc", ".js", ".mjs", ".ts", ".html", ".md", ".txt"}
-SKIP_PATH = re.compile(r"[\\/](tests?|korean-writing)[\\/]|korean_writing_check", re.I)
+SKIP_PATH = re.compile(r"[\\/](tests?|korean-writing|prompt-reports)[\\/]|korean_writing_check", re.I)
 
 # (정규식, 이유, 대신 쓸 말)
 BLOCK = [
@@ -36,6 +37,10 @@ WARN = [
     (r"되어지|보여지|쓰여지", "이중 피동"),
     (r"[는을] 것이다\.|하는 바이다", "형식명사로 끝을 미룸"),
 ]
+# 파일을 고친 턴은 답을 「남은 일: …」 한 줄로 끝낸다
+WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+COMMIT_CMD = re.compile(r"\bgit\b[^|;&\n]*\s(?:commit|merge)\b|\s--merge\b")
+REMAINING = re.compile(r"^\s*(?:\*\*)?남은 일(?:\*\*)?\s*:", re.M)
 PRINCIPLES = (
     "사람이 읽을 한국어 글을 쓰고 있다. korean-writing skill 원칙: 결론 먼저 · 한 문장에 한 가지 · "
     "업계에서 실제로 쓰는 말(우리말로 지어내지도, 영어를 직역하지도 않는다) · 사물을 사람처럼 쓰지 않는다 · "
@@ -78,10 +83,51 @@ def block_lines(hits):
     return "\n".join(f"- {h[1]}: /{h[0]}/ → {h[2]}" for h in hits)
 
 
+def is_prompt(rec):
+    """사용자가 보낸 프롬프트인가 (도구 결과 · 시스템이 넣은 메시지가 아니라)."""
+    if rec.get("type") != "user" or rec.get("isMeta"):
+        return False
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and not any(
+        isinstance(c, dict) and c.get("type") == "tool_result" for c in content)
+
+
+def changed_files(rec):
+    """이 assistant 기록이 파일을 고치거나 commit · 병합했나."""
+    for c in (rec.get("message") or {}).get("content") or []:
+        if not isinstance(c, dict) or c.get("type") != "tool_use":
+            continue
+        if c.get("name") in WRITE_TOOLS:
+            return True
+        if c.get("name") in ("Bash", "PowerShell") and \
+                COMMIT_CMD.search((c.get("input") or {}).get("command") or ""):
+            return True
+    return False
+
+
+def turn_changed_files(transcript_path):
+    """마지막 프롬프트 뒤로 파일을 고친 도구 호출이 있었나. 기록을 못 읽으면 False."""
+    try:
+        with open(transcript_path, encoding="utf-8") as f:
+            recs = [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError, TypeError):
+        return False
+    for rec in reversed(recs):
+        if is_prompt(rec):
+            return False
+        if rec.get("type") == "assistant" and changed_files(rec):
+            return True
+    return False
+
+
 def on_stop(data):
     text = data.get("last_assistant_message") or ""
     body = strip_quoted(text, prose=True)
     hits = find(BLOCK, body)
+    if not REMAINING.search(text) and turn_changed_files(data.get("transcript_path") or ""):
+        hits.append(("남은 일", "파일을 고친 턴인데 남은 일 줄이 없음", "답 끝에 「남은 일: …」 또는 「남은 일: 없음」 한 줄을 더한다"))
     hangul = len(re.findall(r"[가-힣]", body))
     latin = len(re.findall(r"[A-Za-z]", body))
     if hangul + latin > 300 and hangul / (hangul + latin) < 0.3:
@@ -92,7 +138,7 @@ def on_stop(data):
         return
     log("Stop", data, hits + warns, True)
     print(json.dumps({"decision": "block", "reason":
-        "마지막 답에 korean-writing skill 이 쓰지 않는 표현이 있다. 내용은 그대로 두고, 아래만 고친 답을 짧게 다시 써라.\n"
+        "마지막 답이 korean-writing skill 에 맞지 않는다. 내용은 그대로 두고, 아래만 고친 답을 짧게 다시 써라.\n"
         + block_lines(hits)}, ensure_ascii=False))
 
 

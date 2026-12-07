@@ -2,6 +2,18 @@ import json, os, subprocess, sys
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "korean_writing_check.py")
 env = dict(os.environ, KOREAN_WRITING_LOG=os.path.join(os.path.dirname(__file__), "test-hits.jsonl"))
+# 「남은 일:」 검사용 세션 기록: 마지막 프롬프트 뒤에 파일을 고친 턴, 고치지 않은 턴, commit 만 한 턴
+def transcript(name, tool):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    recs = [{"type": "user", "message": {"content": "고쳐 줘"}}]
+    if tool:
+        recs.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": tool[0], "input": tool[1]}]}})
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(r, ensure_ascii=False) for r in recs))
+    return path
+EDITED = transcript("t-edited.jsonl", ("Edit", {"file_path": "a.md"}))
+READ_ONLY = transcript("t-read.jsonl", None)
+COMMITTED = transcript("t-commit.jsonl", ("Bash", {"command": "git -C D:/proj commit -m x"}))
 long_en = "Yes. After the copy, the 970 PRO is ready and the drive letter stays the same. " * 6
 
 CASES = [
@@ -18,6 +30,10 @@ CASES = [
     ("pre test 폴더", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/app/test/js/t.js", "old_string": "", "new_string": "\"그대로 두시면 됩니다\""}}),
     ("pre py 파일", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/a.py", "content": "# 결론적으로"}}),
     ("pre md 인용", "context", {"hook_event_name": "PreToolUse", "session_id": "t4", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/docs/a.md", "content": "사용자는 「알려 드립니다」를 거부했다."}}),
+    ("stop 고친 턴 남은 일 없음", "block", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": EDITED, "last_assistant_message": "고쳤습니다. 테스트 3개 통과 (measured)"}),
+    ("stop 고친 턴 남은 일 있음", "pass", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": EDITED, "last_assistant_message": "고쳤습니다.\n\n남은 일: 없음"}),
+    ("stop 읽기만 한 턴", "pass", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": READ_ONLY, "last_assistant_message": "파일 두 개를 읽었습니다."}),
+    ("stop commit 한 턴 남은 일 없음", "block", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": COMMITTED, "last_assistant_message": "commit 했습니다."}),
 ]
 
 # 지난 시험의 세션 표시를 지운다
