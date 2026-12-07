@@ -1,0 +1,145 @@
+"""korean-writing skill 의 「쓰지 않는 표현」을 강제하는 hook.
+
+Stop        : 에이전트의 마지막 답에 막는 표현이 있거나 답이 거의 영어면 다시 쓰게 한다.
+PreToolUse  : 글 파일(Edit · Write)에 막는 표현을 새로 넣으면 저장을 막는다.
+              막지 않을 때는 세션의 첫 한국어 글 저장에 원칙을, 다시 볼 표현이 있으면 그 목록을 붙인다.
+검사한 결과는 모두 LOG 파일(jsonl)에 한 줄씩 남는다. 경로는 환경 변수 KOREAN_WRITING_LOG 로 바꿀 수 있다.
+표현 목록을 바꾸면 ~/.claude/skills/korean-writing/SKILL.md 의 표도 같이 바꾼다.
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+from datetime import datetime
+
+LOG = os.environ.get("KOREAN_WRITING_LOG", os.path.join(os.path.expanduser("~"), ".claude", "korean-writing-hits.jsonl"))
+TEXT_EXT = {".cpp", ".h", ".hpp", ".rc", ".js", ".mjs", ".ts", ".html", ".md", ".txt"}
+SKIP_PATH = re.compile(r"[\\/](tests?|korean-writing)[\\/]|korean_writing_check", re.I)
+
+# (정규식, 이유, 대신 쓸 말)
+BLOCK = [
+    (r"알려\s?드립니다", "창 · 프로그램이 사람처럼 말함", "사실만 쓴다"),
+    (r"그대로 두시면 됩니다", "안심시키는 말", "뺀다"),
+    (r"되는 채로|채로 켜지", "번역투", "~될 때"),
+    (r"몸통|곁 프로그램|얇은 층|잇는 선|뿌리 문서|못 박", "지어낸 비유어", "그 분야에서 쓰는 말"),
+    (r"단추", "영어를 피하려 지어낸 말", "버튼"),
+    (r"하시기 바랍니다|(?<!주)(?<!주 )십시오", "명령은 「~해 주십시오」 하나", "~해 주십시오"),
+    (r"결론적으로|종합하면|핵심은 다음과 같|라고 할 수 있습니다|하는 것이 중요합니다", "AI 상투구", "빼고 바로 말한다"),
+]
+WARN = [
+    (r"돌릴 수 있는|돌려 보", "run 직역"),
+    (r"저절로|스스로", "사물이 움직임"),
+    (r"[가-힣]+[이가] 아닙니다\.", "부정으로 맺음"),
+    (r"에 대하여|에 의해|를 통해|에 있어|그럼에도 불구하고|하는 중이다|해당 |표시됩니다|클릭하여", "번역투"),
+    (r"갈래|도장", "지어낸 말일 수 있음"),
+    (r"되어지|보여지|쓰여지", "이중 피동"),
+    (r"[는을] 것이다\.|하는 바이다", "형식명사로 끝을 미룸"),
+]
+PRINCIPLES = (
+    "사람이 읽을 한국어 글을 쓰고 있다. korean-writing skill 원칙: 결론 먼저 · 한 문장에 한 가지 · "
+    "업계에서 실제로 쓰는 말(우리말로 지어내지도, 영어를 직역하지도 않는다) · 사물을 사람처럼 쓰지 않는다 · "
+    "화면 문구는 사실 하나와 다음에 할 일 하나. 자세한 것은 korean-writing skill."
+)
+
+
+def strip_quoted(text, prose):
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"`[^`\n]*`", " ", text)
+    if prose:  # 답 · 문서에서 남의 말을 인용한 곳은 검사하지 않는다
+        text = re.sub(r"「[^」\n]*」|\"[^\"\n]*\"|“[^”\n]*”|\([^)\n]*\.(?:md|py|js|cpp|h)\)", " ", text)
+        text = re.sub(r"\]\([^)]*\)|[A-Za-z]:[\\/][^\s)]*", " ", text)
+    return text
+
+
+def find(rules, new, old=""):
+    hits = []
+    for rule in rules:
+        n = len(re.findall(rule[0], new))
+        if n > len(re.findall(rule[0], old)):
+            hits.append(rule)
+    return hits
+
+
+def log(event, data, hits, blocked, extra=None):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        rec = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event,
+               "session": data.get("session_id", "")[:8], "cwd": data.get("cwd", ""),
+               "hits": [h[1] for h in hits], "blocked": blocked}
+        rec.update(extra or {})
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def block_lines(hits):
+    return "\n".join(f"- {h[1]}: /{h[0]}/ → {h[2]}" for h in hits)
+
+
+def on_stop(data):
+    text = data.get("last_assistant_message") or ""
+    body = strip_quoted(text, prose=True)
+    hits = find(BLOCK, body)
+    hangul = len(re.findall(r"[가-힣]", body))
+    latin = len(re.findall(r"[A-Za-z]", body))
+    if hangul + latin > 300 and hangul / (hangul + latin) < 0.3:
+        hits.append(("영문 비율", "답이 거의 영어", "한국어로 다시 쓴다"))
+    warns = find(WARN, body)
+    if data.get("stop_hook_active") or not hits:
+        log("Stop", data, hits + warns, False)
+        return
+    log("Stop", data, hits + warns, True)
+    print(json.dumps({"decision": "block", "reason":
+        "마지막 답에 korean-writing skill 이 쓰지 않는 표현이 있다. 내용은 그대로 두고, 아래만 고친 답을 짧게 다시 써라.\n"
+        + block_lines(hits)}, ensure_ascii=False))
+
+
+def on_pre_tool(data):
+    inp = data.get("tool_input") or {}
+    path = inp.get("file_path") or ""
+    if os.path.splitext(path)[1].lower() not in TEXT_EXT or SKIP_PATH.search(path):
+        return
+    if "edits" in inp:
+        new = "\n".join(e.get("new_string", "") for e in inp["edits"])
+        old = "\n".join(e.get("old_string", "") for e in inp["edits"])
+    else:
+        new, old = inp.get("new_string", inp.get("content", "")), inp.get("old_string", "")
+    if not re.search(r"[가-힣]", new):
+        return
+    prose = path.lower().endswith((".md", ".txt"))
+    new_s, old_s = strip_quoted(new, prose), strip_quoted(old, prose)
+    hits, warns = find(BLOCK, new_s, old_s), find(WARN, new_s, old_s)
+    if hits:
+        log("PreToolUse", data, hits + warns, True, {"file": path})
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": "korean-writing skill 이 쓰지 않는 표현을 새로 넣었다. 고쳐서 다시 저장하라.\n"
+            + block_lines(hits)}}, ensure_ascii=False))
+        return
+    notes = []
+    mark = os.path.join(tempfile.gettempdir(), "korean_writing", data.get("session_id", "none"))
+    if not os.path.exists(mark):
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        open(mark, "w").close()
+        notes.append(PRINCIPLES)
+    if warns:
+        log("PreToolUse", data, warns, False, {"file": path})
+        notes.append("다시 볼 표현(문맥상 맞으면 그대로 둔다): " + " · ".join(f"{w[1]} /{w[0]}/" for w in warns))
+    if notes:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+            "additionalContext": "\n".join(notes)}}, ensure_ascii=False))
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    data = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+    event = data.get("hook_event_name")
+    if event == "Stop":
+        on_stop(data)
+    elif event == "PreToolUse":
+        on_pre_tool(data)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,44 @@
+import json, os, subprocess, sys
+
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "korean_writing_check.py")
+env = dict(os.environ, KOREAN_WRITING_LOG=os.path.join(os.path.dirname(__file__), "test-hits.jsonl"))
+long_en = "Yes. After the copy, the 970 PRO is ready and the drive letter stays the same. " * 6
+
+CASES = [
+    ("stop 상투구+알려드립니다", "block", {"hook_event_name": "Stop", "session_id": "t1", "last_assistant_message": "결론적으로 응답이 없으면 몇 초 안에 알려 드립니다."}),
+    ("stop 인용 안의 표현", "pass", {"hook_event_name": "Stop", "session_id": "t1", "last_assistant_message": "거부된 문구는 「그대로 두시면 됩니다」 와 `좌석` 입니다."}),
+    ("stop stop_hook_active", "pass", {"hook_event_name": "Stop", "session_id": "t1", "stop_hook_active": True, "last_assistant_message": "종합하면 이렇습니다."}),
+    ("stop 영어 답", "block", {"hook_event_name": "Stop", "session_id": "t1", "last_assistant_message": long_en}),
+    ("stop 해 주십시오 ok", "pass", {"hook_event_name": "Stop", "session_id": "t1", "last_assistant_message": "다시 실행해 주십시오. 잠시 기다려 주십시오."}),
+    ("stop 확인하십시오", "block", {"hook_event_name": "Stop", "session_id": "t1", "last_assistant_message": "설정을 확인하십시오."}),
+    ("stop 평범한 답", "pass", {"hook_event_name": "Stop", "session_id": "t1", "last_assistant_message": "병합했습니다.\n\n- 테스트 12개 통과 (measured)\n- 남은 일: 없음"}),
+    ("pre UI 새 표현", "deny", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/runtime/src/a.cpp", "old_string": "L\"연결 중\"", "new_string": "L\"연결이 끊겨 다시 연결합니다. 그대로 두시면 됩니다\""}}),
+    ("pre 이미 있던 표현 + 경고", "context", {"hook_event_name": "PreToolUse", "session_id": "t3", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/a.js", "old_string": "\"좌석이 없습니다\"", "new_string": "\"좌석이 없습니다. 서비스가 스스로 다시 연결합니다\""}}),
+    ("pre 같은 세션 두 번째, 경고 없음", "pass", {"hook_event_name": "PreToolUse", "session_id": "t3", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/a.js", "old_string": "\"a\"", "new_string": "\"다시 연결하는 중입니다\""}}),
+    ("pre test 폴더", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/app/test/js/t.js", "old_string": "", "new_string": "\"그대로 두시면 됩니다\""}}),
+    ("pre py 파일", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/a.py", "content": "# 결론적으로"}}),
+    ("pre md 인용", "context", {"hook_event_name": "PreToolUse", "session_id": "t4", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/docs/a.md", "content": "사용자는 「알려 드립니다」를 거부했다."}}),
+]
+
+# 지난 시험의 세션 표시를 지운다
+import tempfile, shutil
+shutil.rmtree(os.path.join(tempfile.gettempdir(), "korean_writing"), ignore_errors=True)
+bad = 0
+for name, want, data in CASES:
+    r = subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(data, ensure_ascii=False).encode("utf-8"), capture_output=True, env=env)
+    out = r.stdout.decode("utf-8").strip()
+    got = "pass"
+    if out:
+        j = json.loads(out)
+        if j.get("decision") == "block":
+            got = "block"
+        elif j.get("hookSpecificOutput", {}).get("permissionDecision") == "deny":
+            got = "deny"
+        elif j.get("hookSpecificOutput", {}).get("additionalContext"):
+            got = "context"
+    ok = got == want and r.returncode == 0
+    bad += not ok
+    print(("OK  " if ok else "FAIL"), name, "| want", want, "got", got, "| rc", r.returncode, r.stderr.decode("utf-8")[-200:])
+    if out and not ok:
+        print("    ", out[:300])
+print("failed:", bad)
