@@ -1,10 +1,15 @@
 # claude-guardrails
 
-Claude Code 에이전트가 지킬 규칙을 모은 레포입니다. 한 달 동안 세션을 회고하며 같은 지시를 되풀이한 것을 골라, 지침 문서로 적거나 hook 으로 강제했습니다. 어느 프로젝트에서나 씁니다.
+Claude Code 에이전트가 지킬 규칙과, 글 · 문서를 다루는 skill 을 모은 레포입니다. 한 달 동안 세션을 회고하며 같은 지시를 되풀이한 것을 골라, 지침 문서로 적거나 hook 으로 강제했습니다. 어느 프로젝트에서나 씁니다.
 
 ## 들어 있는 것
 - `rules/agent-rules.md`: 전역 지침 5줄. 주장에 근거 표시(measured · inferred · guess)를 붙이고, 확인 결과를 VERIFIED · NOT VERIFIED · INCONCLUSIVE 로 말하고, 파일을 고친 턴은 「남은 일: …」 한 줄로 끝내게 합니다.
 - `skills/korean-writing/SKILL.md`: 한국어 글을 AI 티 나지 않게 쓰는 skill. 원칙, 글 종류별 모양, 쓰지 않는 표현, 고치는 절차, 고쳐 쓴 예시를 담습니다.
+- `skills/doc-curator/`: 문서를 쓰거나 정리할 때 읽는 skill. 코드나 데이터를 보면 알 수 있는 것은 쓰지 않고, 이유 · 버린 대안 · 제약처럼 원본으로 알 수 없는 것만 남깁니다. 문서 종류마다 양식이 `assets/templates/` 에 있습니다(ADR · PRD · FRD · 용어집 · backlog · 보고서 등).
+  - 에이전트는 작업할 때마다 코드에 이미 있는 내용을 옮겨 적고, 계획서를 저장소에 남기고, 바뀐 경과를 문서에 적습니다. 이런 문서는 코드가 바뀌면 틀린 문서가 되고, 다음 에이전트가 그 문서를 믿고 일합니다. 그래서 문서의 수와 내용을 줄이는 규칙을 둡니다.
+- `skills/domain-interviewer/`: 현업 담당자에게 파일 하나를 보내면, 담당자가 쓰는 AI 가 인터뷰어가 되어 업무 흐름과 불편한 곳을 담당자의 말로 받아 적습니다. 말하지 않은 것은 지어내지 않고 빈칸으로 둡니다.
+  - 담당자에게 보낼 파일은 `domain-storytelling-interviewer.md`, 함께 보낼 안내문은 `전문가에게-보내는-안내.md` 입니다. Claude Code 가 아닌 다른 AI 에서도 씁니다.
+  - `samples/` 의 문서는 가짜 담당자로 시험한 결과입니다. 실제 회사가 아닙니다.
 - `hooks/korean_writing_check.py`: 위 두 문서의 일부를 기계로 검사하는 hook.
   - 답을 끝낼 때(Stop): 쓰지 않는 표현이 있거나 답이 거의 영어면 한 번 다시 쓰게 합니다. 파일을 고치거나 commit 한 턴인데 「남은 일:」 줄이 없어도 다시 쓰게 합니다.
   - 글 파일을 저장할 때(PreToolUse): 쓰지 않는 표현을 새로 넣으면 저장을 막습니다. 문맥에 따라 맞을 수 있는 표현은 막지 않고 목록만 보여 줍니다.
@@ -16,7 +21,7 @@ Claude Code 에이전트가 지킬 규칙을 모은 레포입니다. 한 달 동
    ```
    git clone https://github.com/youandh01/claude-guardrails.git
    ```
-2. skill 폴더를 잇습니다.
+2. skill 폴더(`korean-writing` · `doc-curator` · `domain-interviewer`)를 하나씩 잇습니다. 아래는 `korean-writing` 의 예입니다.
    - Windows(관리자 권한 없이 됨): `cmd /c mklink /J "%USERPROFILE%\.claude\skills\korean-writing" "<레포>\skills\korean-writing"`
    - macOS · Linux: `ln -s <레포>/skills/korean-writing ~/.claude/skills/korean-writing`
 3. `~/.claude/CLAUDE.md` 에 지침을 불러오는 줄을 더합니다.
@@ -51,3 +56,7 @@ python -I tests/test_hook.py
 - skill 의 「쓰지 않는 표현」 표와 hook 의 `BLOCK` 목록은 같아야 합니다. 하나를 고치면 다른 하나도 고칩니다.
 - 「남은 일」 형식을 바꾸면 `rules/agent-rules.md`, skill 의 「브리핑 · 보고의 모양」, hook 의 `REMAINING` 을 함께 고칩니다.
 - 한 프로젝트에만 맞는 용어 · 말투 · 작업 규칙은 여기 두지 않고 그 프로젝트의 CLAUDE.md 나 용어집에 둡니다.
+- 문장을 어떻게 쓰나(낱말 · 비유 · 서식)는 korean-writing 에만 둡니다. doc-curator 는 문서에 무엇을 남기나만 정하고, 문장은 korean-writing 을 가리킵니다.
+
+## 라이선스
+MIT. [LICENSE](LICENSE) 참고.
