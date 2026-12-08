@@ -33,3 +33,7 @@ cp -r doc-skills/doc-curator doc-skills/domain-interviewer ~/.claude/skills/
 - **domain-interviewer**: `domain-interviewer/domain-storytelling-interviewer.md` 파일 하나를 담당자에게 보낸다. 담당자가 그 파일을 평소 쓰는 AI 에 넣으면 인터뷰가 시작된다. 함께 보낼 안내문은 `전문가에게-보내는-안내.md` 에 있다. 이 파일은 Claude Code 가 아닌 다른 AI 에서도 쓸 수 있다.
 
 `domain-interviewer/samples/` 의 문서는 가짜 담당자로 시험한 결과다. 실제 회사가 아니다.
+
+## 라이선스
+
+MIT. [LICENSE](LICENSE) 참고.
