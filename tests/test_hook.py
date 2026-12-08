@@ -35,11 +35,17 @@ CASES = [
     ("stop 고친 턴 남은 일 있음", "pass", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": EDITED, "last_assistant_message": "고쳤습니다.\n\n남은 일: 없음"}),
     ("stop 읽기만 한 턴", "pass", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": READ_ONLY, "last_assistant_message": "파일 두 개를 읽었습니다."}),
     ("stop commit 한 턴 남은 일 없음", "block", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": COMMITTED, "last_assistant_message": "commit 했습니다."}),
+    ("post 읽기 명령", "pass", {"hook_event_name": "PostToolUse", "session_id": "t6", "tool_name": "Bash", "tool_input": {"command": "git -C D:/proj log -3"}}),
+    ("post 턴의 첫 수정", "context", {"hook_event_name": "PostToolUse", "session_id": "t6", "tool_name": "Edit", "tool_input": {"file_path": "a.py"}}),
+    ("post 같은 턴 두 번째 수정", "pass", {"hook_event_name": "PostToolUse", "session_id": "t6", "tool_name": "Write", "tool_input": {"file_path": "b.py"}}),
+    ("post 뒤 Stop", "pass", {"hook_event_name": "Stop", "session_id": "t6", "last_assistant_message": "고쳤습니다.\n\n남은 일: 없음"}),
+    ("post 다음 턴의 첫 commit", "context", {"hook_event_name": "PostToolUse", "session_id": "t6", "tool_name": "Bash", "tool_input": {"command": "git -C D:/proj commit -m x"}}),
 ]
 
 # 지난 시험의 세션 표시를 지운다
 import tempfile, shutil
 shutil.rmtree(os.path.join(tempfile.gettempdir(), "korean_writing"), ignore_errors=True)
+shutil.rmtree(os.path.join(tempfile.gettempdir(), "korean_writing_remaining"), ignore_errors=True)
 if os.path.exists(env["KOREAN_WRITING_LOG"]):
     os.remove(env["KOREAN_WRITING_LOG"])
 bad = 0

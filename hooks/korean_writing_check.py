@@ -4,6 +4,8 @@ Stop        : 에이전트의 마지막 답에 막는 표현이 있거나 답이
               파일을 고친 턴인데 답에 「남은 일:」 줄이 없어도 다시 쓰게 한다.
 PreToolUse  : 글 파일(Edit · Write)에 막는 표현을 새로 넣으면 저장을 막는다.
               막지 않을 때는 세션의 첫 한국어 글 저장에 원칙을, 다시 볼 표현이 있으면 그 목록을 붙인다.
+PostToolUse : 턴에서 처음 파일을 고치거나 commit 하면 「남은 일:」 줄을 미리 알린다. 답을 다 쓴 뒤 Stop 이
+              돌려보내는 왕복을 줄이려는 것이다. 알렸다는 표시는 Stop 이 지운다.
 검사한 결과는 모두 LOG 파일(jsonl)에 한 줄씩 남는다. 걸린 낱말은 앞뒤 20자와 함께 matches 에 남는다. 경로는 환경 변수 KOREAN_WRITING_LOG 로 바꿀 수 있다.
 표현 목록을 바꾸면 skills/korean-writing/SKILL.md 의 표도 같이 바꾼다.
 """
@@ -42,6 +44,8 @@ WARN = [
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 COMMIT_CMD = re.compile(r"\bgit\b[^|;&\n]*\s(?:commit|merge)\b|\s--merge\b")
 REMAINING = re.compile(r"^\s*(?:\*\*)?남은 일(?:\*\*)?\s*:", re.M)
+REMAINING_NOTE = ("이 턴은 파일을 고쳤다. 답을 끝낼 때 마지막에 「남은 일: …」 한 줄을 둔다. "
+                  "요청 중 아직 안 한 것 · 확인하지 못한 것 · 사용자가 정할 것을 적고, 없으면 「남은 일: 없음」.")
 PRINCIPLES = (
     "사람이 읽을 한국어 글을 쓰고 있다. korean-writing skill 원칙: 결론 먼저 · 한 문장에 한 가지 · "
     "업계에서 실제로 쓰는 말(우리말로 지어내지도, 영어를 직역하지도 않는다) · 사물을 사람처럼 쓰지 않는다 · "
@@ -134,7 +138,28 @@ def turn_changed_files(transcript_path):
     return False
 
 
+def remaining_mark(data):
+    return os.path.join(tempfile.gettempdir(), "korean_writing_remaining", data.get("session_id") or "none")
+
+
+def on_post_tool(data):
+    tool, inp = data.get("tool_name"), data.get("tool_input") or {}
+    if tool not in WRITE_TOOLS and not (tool in ("Bash", "PowerShell") and COMMIT_CMD.search(inp.get("command") or "")):
+        return
+    mark = remaining_mark(data)
+    if os.path.exists(mark):
+        return
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    open(mark, "w").close()
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse",
+        "additionalContext": REMAINING_NOTE}}, ensure_ascii=False))
+
+
 def on_stop(data):
+    try:
+        os.remove(remaining_mark(data))
+    except OSError:
+        pass
     text = data.get("last_assistant_message") or ""
     body = strip_quoted(text, prose=True)
     hits = find(BLOCK, body)
@@ -197,6 +222,8 @@ def main():
         on_stop(data)
     elif event == "PreToolUse":
         on_pre_tool(data)
+    elif event == "PostToolUse":
+        on_post_tool(data)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,10 @@ Claude Code 에이전트가 지킬 규칙과, 글 · 문서를 다루는 skill �
        "PreToolUse": [
          { "matcher": "Edit|Write|MultiEdit",
            "hooks": [ { "type": "command", "command": "python -I \"<레포>/hooks/korean_writing_check.py\"", "timeout": 10 } ] }
+       ],
+       "PostToolUse": [
+         { "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+           "hooks": [ { "type": "command", "command": "python -I \"<레포>/hooks/korean_writing_check.py\"", "timeout": 10 } ] }
        ]
      }
    }
@@ -50,7 +54,7 @@ hook 은 걸린 표현을 `~/.claude/korean-writing-hits.jsonl` 에 한 줄씩 �
 ```
 python -I tests/test_hook.py
 ```
-18개 경우를 실행하고, 기록에 걸린 낱말이 남는지 확인한 뒤, 마지막 줄에 실패 수를 출력합니다.
+23개 경우를 실행하고, 기록에 걸린 낱말이 남는지 확인한 뒤, 마지막 줄에 실패 수를 출력합니다.
 
 ## 고칠 때
 - skill 의 「쓰지 않는 표현」 표와 hook 의 `BLOCK` 목록은 같아야 합니다. 하나를 고치면 다른 하나도 고칩니다.
