@@ -4,7 +4,7 @@ Stop        : 에이전트의 마지막 답에 막는 표현이 있거나 답이
               파일을 고친 턴인데 답에 「남은 일:」 줄이 없어도 다시 쓰게 한다.
 PreToolUse  : 글 파일(Edit · Write)에 막는 표현을 새로 넣으면 저장을 막는다.
               막지 않을 때는 세션의 첫 한국어 글 저장에 원칙을, 다시 볼 표현이 있으면 그 목록을 붙인다.
-검사한 결과는 모두 LOG 파일(jsonl)에 한 줄씩 남는다. 경로는 환경 변수 KOREAN_WRITING_LOG 로 바꿀 수 있다.
+검사한 결과는 모두 LOG 파일(jsonl)에 한 줄씩 남는다. 걸린 낱말은 앞뒤 20자와 함께 matches 에 남는다. 경로는 환경 변수 KOREAN_WRITING_LOG 로 바꿀 수 있다.
 표현 목록을 바꾸면 skills/korean-writing/SKILL.md 의 표도 같이 바꾼다.
 """
 import json
@@ -36,6 +36,7 @@ WARN = [
     (r"갈래|도장", "지어낸 말일 수 있음"),
     (r"되어지|보여지|쓰여지", "이중 피동"),
     (r"[는을] 것이다\.|하는 바이다", "형식명사로 끝을 미룸"),
+    (r"[이가게] 아니라", "X가 아니라 Y 대조"),
 ]
 # 파일을 고친 턴은 답을 「남은 일: …」 한 줄로 끝낸다
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
@@ -66,12 +67,23 @@ def find(rules, new, old=""):
     return hits
 
 
-def log(event, data, hits, blocked, extra=None):
+def matches(hits, text):
+    """걸린 낱말과 앞뒤 20자. 경고가 맞게 걸렸는지 기록으로 가리려고 남긴다."""
+    out = []
+    for h in hits:
+        if h not in BLOCK and h not in WARN:
+            continue
+        for m in list(re.finditer(h[0], text))[:3]:
+            out.append(text[max(0, m.start() - 20):m.end() + 20].replace("\n", " "))
+    return out
+
+
+def log(event, data, hits, blocked, extra=None, text=""):
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         rec = {"ts": datetime.now().isoformat(timespec="seconds"), "event": event,
                "session": data.get("session_id", "")[:8], "cwd": data.get("cwd", ""),
-               "hits": [h[1] for h in hits], "blocked": blocked}
+               "hits": [h[1] for h in hits], "matches": matches(hits, text), "blocked": blocked}
         rec.update(extra or {})
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -134,9 +146,9 @@ def on_stop(data):
         hits.append(("영문 비율", "답이 거의 영어", "한국어로 다시 쓴다"))
     warns = find(WARN, body)
     if data.get("stop_hook_active") or not hits:
-        log("Stop", data, hits + warns, False)
+        log("Stop", data, hits + warns, False, text=body)
         return
-    log("Stop", data, hits + warns, True)
+    log("Stop", data, hits + warns, True, text=body)
     print(json.dumps({"decision": "block", "reason":
         "마지막 답이 korean-writing skill 에 맞지 않는다. 내용은 그대로 두고, 아래만 고친 답을 짧게 다시 써라.\n"
         + block_lines(hits)}, ensure_ascii=False))
@@ -158,7 +170,7 @@ def on_pre_tool(data):
     new_s, old_s = strip_quoted(new, prose), strip_quoted(old, prose)
     hits, warns = find(BLOCK, new_s, old_s), find(WARN, new_s, old_s)
     if hits:
-        log("PreToolUse", data, hits + warns, True, {"file": path})
+        log("PreToolUse", data, hits + warns, True, {"file": path}, new_s)
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
             "permissionDecisionReason": "korean-writing skill 이 쓰지 않는 표현을 새로 넣었다. 고쳐서 다시 저장하라.\n"
             + block_lines(hits)}}, ensure_ascii=False))
@@ -170,7 +182,7 @@ def on_pre_tool(data):
         open(mark, "w").close()
         notes.append(PRINCIPLES)
     if warns:
-        log("PreToolUse", data, warns, False, {"file": path})
+        log("PreToolUse", data, warns, False, {"file": path}, new_s)
         notes.append("다시 볼 표현(문맥상 맞으면 그대로 둔다): " + " · ".join(f"{w[1]} /{w[0]}/" for w in warns))
     if notes:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",

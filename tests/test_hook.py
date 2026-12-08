@@ -29,7 +29,8 @@ CASES = [
     ("pre 같은 세션 두 번째, 경고 없음", "pass", {"hook_event_name": "PreToolUse", "session_id": "t3", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/a.js", "old_string": "\"a\"", "new_string": "\"다시 연결하는 중입니다\""}}),
     ("pre test 폴더", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/app/test/js/t.js", "old_string": "", "new_string": "\"그대로 두시면 됩니다\""}}),
     ("pre py 파일", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/a.py", "content": "# 결론적으로"}}),
-    ("pre md 인용", "context", {"hook_event_name": "PreToolUse", "session_id": "t4", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/docs/a.md", "content": "사용자는 「알려 드립니다」를 거부했다."}}),
+    ("pre md 인용", "context",{"hook_event_name": "PreToolUse", "session_id": "t4", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/docs/a.md", "content": "사용자는 「알려 드립니다」를 거부했다."}}),
+    ("pre 같은 세션 두 번째, 대조 경고", "context", {"hook_event_name": "PreToolUse", "session_id": "t4", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/docs/b.md", "content": "할 일은 새로 쓰는 게 아니라 고치는 일이다."}}),
     ("stop 고친 턴 남은 일 없음", "block", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": EDITED, "last_assistant_message": "고쳤습니다. 테스트 3개 통과 (measured)"}),
     ("stop 고친 턴 남은 일 있음", "pass", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": EDITED, "last_assistant_message": "고쳤습니다.\n\n남은 일: 없음"}),
     ("stop 읽기만 한 턴", "pass", {"hook_event_name": "Stop", "session_id": "t5", "transcript_path": READ_ONLY, "last_assistant_message": "파일 두 개를 읽었습니다."}),
@@ -39,6 +40,8 @@ CASES = [
 # 지난 시험의 세션 표시를 지운다
 import tempfile, shutil
 shutil.rmtree(os.path.join(tempfile.gettempdir(), "korean_writing"), ignore_errors=True)
+if os.path.exists(env["KOREAN_WRITING_LOG"]):
+    os.remove(env["KOREAN_WRITING_LOG"])
 bad = 0
 for name, want, data in CASES:
     r = subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(data, ensure_ascii=False).encode("utf-8"), capture_output=True, env=env)
@@ -57,4 +60,11 @@ for name, want, data in CASES:
     print(("OK  " if ok else "FAIL"), name, "| want", want, "got", got, "| rc", r.returncode, r.stderr.decode("utf-8")[-200:])
     if out and not ok:
         print("    ", out[:300])
+# 기록에 걸린 낱말이 앞뒤 문맥과 함께 남는다
+with open(env["KOREAN_WRITING_LOG"], encoding="utf-8") as f:
+    found = [m for line in f for m in json.loads(line).get("matches", [])]
+for word in ("알려 드립니다", "게 아니라"):
+    ok = any(word in m for m in found)
+    bad += not ok
+    print(("OK  " if ok else "FAIL"), "기록의 matches 에", word)
 print("failed:", bad)

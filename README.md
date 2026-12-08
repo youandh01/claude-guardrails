@@ -44,13 +44,13 @@ Claude Code 에이전트가 지킬 규칙과, 글 · 문서를 다루는 skill �
    ```
 
 ## 검사 기록
-hook 은 걸린 표현을 `~/.claude/korean-writing-hits.jsonl` 에 한 줄씩 남깁니다. 자주 걸리는 표현을 보고 목록을 고칠 때 씁니다. 경로는 `settings.json` 의 `env` 에 `KOREAN_WRITING_LOG` 를 두어 바꿉니다.
+hook 은 걸린 표현을 `~/.claude/korean-writing-hits.jsonl` 에 한 줄씩 남깁니다. `matches` 칸에는 걸린 낱말이 앞뒤 20자와 함께 남습니다. 자주 걸리는 표현과 잘못 걸린 경고를 보고 목록을 고칠 때 씁니다. 경로는 `settings.json` 의 `env` 에 `KOREAN_WRITING_LOG` 를 두어 바꿉니다.
 
 ## 시험
 ```
 python -I tests/test_hook.py
 ```
-17개 경우를 실행하고 마지막 줄에 실패 수를 출력합니다.
+18개 경우를 실행하고, 기록에 걸린 낱말이 남는지 확인한 뒤, 마지막 줄에 실패 수를 출력합니다.
 
 ## 고칠 때
 - skill 의 「쓰지 않는 표현」 표와 hook 의 `BLOCK` 목록은 같아야 합니다. 하나를 고치면 다른 하나도 고칩니다.
