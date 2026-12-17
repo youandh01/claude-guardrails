@@ -1,6 +1,6 @@
 # principles 양식 (최상위 문서)
 
-> 목적: 그 workspace 에서 늘 지켜야 할 **원칙**과 다음에 볼 문서를 준다. tree 구조의 최상위 문서다. Claude Code 레포에서는 매 세션 자동으로 읽히는 `CLAUDE.md` 이고, 그 밖에서는 agent 가 처음 여는 `INDEX.md` 같은 문서다.
+> 목적: 그 workspace 에서 늘 지켜야 할 **원칙**과 다음에 볼 문서를 준다. tree 구조의 최상위 문서다. 코딩 agent 레포에서는 매 세션 자동으로 읽히는 `AGENTS.md`(Claude Code 만 쓰면 `CLAUDE.md`)이고, 그 밖에서는 agent 가 처음 여는 `INDEX.md` 같은 문서다.
 > 분량: 한 화면. 매번 모든 줄이 읽혀 줄마다 context 를 차지한다.
 
 ## 철칙
