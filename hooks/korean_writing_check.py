@@ -2,8 +2,8 @@
 
 Stop        : 에이전트의 마지막 답에 막는 표현이 있거나 답이 거의 영어면 다시 쓰게 한다.
               파일을 고친 턴인데 답에 「남은 일:」 줄이 없어도 다시 쓰게 한다.
-              「남은 일」의 항목에 남긴 이유(REASONS)가 없으면 그 일을 하거나 이유를 붙이게 한다. 항목 하나에 두 일을
-              묶어 적은 것과 거짓 이유는 보지 못한다.
+              「남은 일」의 항목에 남긴 이유(REASONS)가 없으면 그 일을 하거나 이유를 붙이게 한다. 거짓 이유는 보지 못한다.
+              항목만 읽고 무슨 일인지 알 수 없으면(unclear) 풀어 쓰게 한다.
 PreToolUse  : 글 파일(Edit · Write)에 막는 표현을 새로 넣으면 저장을 막는다.
               막지 않을 때는 세션의 첫 한국어 글 저장에 원칙을, 다시 볼 표현이 있으면 그 목록을 붙인다.
 PostToolUse : 턴에서 처음 파일을 고치거나 commit 하면 「남은 일:」 줄을 미리 알린다. 답을 다 쓴 뒤 Stop 이
@@ -36,7 +36,7 @@ WARN = [
     (r"돌릴 수 있는|돌려 보", "run 직역"),
     (r"저절로|스스로", "사물이 움직임"),
     (r"[가-힣]+[이가] 아닙니다\.", "부정으로 맺음"),
-    (r"에 대하여|에 의해|를 통해|에 있어|그럼에도 불구하고|하는 중이다|해당 |표시됩니다|클릭하여", "번역투"),
+    (r"에 대하여|에 의해|를 통해|에 있어|그럼에도 불구하고|하는 중이다|해당 |클릭하여", "번역투"),
     (r"갈래|도장", "지어낸 말일 수 있음"),
     (r"되어지|보여지|쓰여지", "이중 피동"),
     (r"[는을] 것이다\.|하는 바이다", "형식명사로 끝을 미룸"),
@@ -53,8 +53,15 @@ REMAINING_FORM = ("「남은 일: 없음」, 하나면 「남은 일: <이유>: 
                   "「- <이유>: <할 일>」을 한 줄에 하나씩. 이유는 넷뿐이다: 사용자 결정(사용자가 정하거나 직접 해야 함) · "
                   "대기(다른 사람의 답이나 외부 사건. 누구의 무엇인지 적는다) · 나중에(사용자가 나중에 하자고 함) · "
                   "실행 중(지금 background 에서 돌고 있음)")
+# 뜻풀이 없이 쓴 내부 번호. V13 같은 제품 버전, L0 · L1 문서 층, F5 같은 키 이름은 뺀다.
+CODE = re.compile(r"(?<![\w./-])(?:E\d{4}|(?:STORY|EPIC|ADR|FRD|PRD)-[\w-]*\d|(?![VLF]\d)[A-Z]{1,2}\d{1,2}"
+                  r"|\d{1,2}번(?!째|\s*(?:더|이상|만|씩|연속)))(?![\w.-])(?!\s*[(:])")
+ITEM_FORM = ("항목 하나에 일 하나만, 이 줄만 읽어도 무엇을 하는 일인지 알 수 있는 구절로 쓴다"
+             "(「버튼 누름」 → 「버튼을 누를 때 작아지는지 설치된 창에서 보기」). 번호에는 괄호로 뜻을 붙이고, "
+             "사용자가 정할 일은 무엇 가운데 고르는지 쓴다")
+UNCLEAR = "「남은 일」에 이 줄만 읽어서는 무슨 일인지 알 수 없는 항목이 있다. " + ITEM_FORM + ".\n고칠 항목:\n"
 REMAINING_NOTE = ("이 턴은 파일을 고쳤다. 지금 할 수 있는 일은 끝내고 답한다. 답의 마지막에 「남은 일」을 둔다. 모양: "
-                  + REMAINING_FORM + ".")
+                  + REMAINING_FORM + ". " + ITEM_FORM + ".")
 UNFINISHED = ("「남은 일」에 이유 없이 남긴 일이 있다. 지금 할 수 있는 일이면 이유를 붙이지 말고 그 일을 끝낸 뒤 다시 답하라. "
               "정말 이어 갈 수 없는 일에만 이유를 붙인다. 모양: " + REMAINING_FORM + ".\n이유가 없는 항목:\n")
 PRINCIPLES = (
@@ -149,8 +156,8 @@ def turn_changed_files(transcript_path):
     return False
 
 
-def items_without_reason(text):
-    """마지막 「남은 일」에서 이유가 없는 항목들. 「남은 일」이 없거나 「없음」이면 빈 목록."""
+def remaining_items(text):
+    """마지막 「남은 일」의 항목들. 「남은 일」이 없거나 「없음」이면 빈 목록."""
     text = re.sub(r"```.*?(?:```|\Z)", " ", text, flags=re.S)
     found = list(REMAINING.finditer(text))
     if not found:
@@ -170,7 +177,29 @@ def items_without_reason(text):
             break
     if not items:
         return ["(「남은 일:」 뒤가 비어 있음)"]
-    return [item for item in items if not REASON.match(item)]
+    return items
+
+
+def items_without_reason(text):
+    return [item for item in remaining_items(text) if not REASON.match(item)]
+
+
+def unclear(item):
+    """이유가 붙은 항목이 이 줄만으로 알 수 없는 까닭. 알 수 있으면 None."""
+    reason, _, body = item.partition(":")
+    body = re.sub(r"`[^`]*`|「[^」]*」|\"[^\"]*\"", "〃", body)
+    code = CODE.search(body)
+    first = re.split(r"\.(?:\s|$)", re.sub(r"\([^)]*\)", "", body))[0].strip(" *")
+    if code and CODE.search(re.sub(r"\([^)]*\)", "", body)):
+        return "번호 %s 의 뜻이 없음" % code.group(0)
+    by_comma = re.split(r",\s+", first)
+    by_dot = re.split(r",\s+|\s·\s", first)
+    sentence = re.search(r"[는할될을]지(?:\s|$)", first) or any(re.search(r"(?:[고며면서]|니다)$", x) for x in by_comma)
+    if (len(by_comma) >= 3 or len(by_dot) >= 4) and not sentence:
+        return "여러 일을 한 줄에 이어 적음"
+    if "사용자 결정" in reason and re.search(r"(?:처리|검토|결정|정하기)$", first) and not re.search(r"[가-힣]지(?:\s|$)", first):
+        return "무엇 가운데 고르는지 없음"
+    return None
 
 
 def remaining_mark(data):
@@ -213,6 +242,10 @@ def on_stop(data):
     if left:
         reasons.append(UNFINISHED + "\n".join("- " + item[:120] for item in left))
         hits.append(("남은 일 이유", "남은 일에 이유가 없음", "끝내거나 이유를 붙인다"))
+    vague = [(item, why) for item in remaining_items(text) if item not in left for why in [unclear(item)] if why]
+    if vague:
+        reasons.append(UNCLEAR + "\n".join("- %s (%s)" % (item[:120], why) for item, why in vague))
+        hits += [("남은 일 설명", why, "풀어 쓴다") for _, why in vague]
     if data.get("stop_hook_active") or not hits:
         log("Stop", data, hits + warns, False, text=body)
         return

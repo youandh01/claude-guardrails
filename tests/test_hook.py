@@ -1,4 +1,5 @@
 import json, os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "korean_writing_check.py")
 env = dict(os.environ, KOREAN_WRITING_LOG=os.path.join(os.path.dirname(__file__), "test-hits.jsonl"))
@@ -27,6 +28,7 @@ CASES = [
     ("pre UI 새 표현", "deny", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/runtime/src/a.cpp", "old_string": "L\"연결 중\"", "new_string": "L\"연결이 끊겨 다시 연결합니다. 그대로 두시면 됩니다\""}}),
     ("pre 이미 있던 표현 + 경고", "context", {"hook_event_name": "PreToolUse", "session_id": "t3", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/a.js", "old_string": "\"좌석이 없습니다\"", "new_string": "\"좌석이 없습니다. 서비스가 스스로 다시 연결합니다\""}}),
     ("pre 같은 세션 두 번째, 경고 없음", "pass", {"hook_event_name": "PreToolUse", "session_id": "t3", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/a.js", "old_string": "\"a\"", "new_string": "\"다시 연결하는 중입니다\""}}),
+    ("pre 「표시됩니다」는 경고하지 않음", "pass", {"hook_event_name": "PreToolUse", "session_id": "t3", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/a.js", "old_string": "\"a\"", "new_string": "\"키를 생성하면 여기에 표시됩니다\""}}),
     ("pre test 폴더", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Edit", "tool_input": {"file_path": "D:/proj/app/test/js/t.js", "old_string": "", "new_string": "\"그대로 두시면 됩니다\""}}),
     ("pre py 파일", "pass", {"hook_event_name": "PreToolUse", "session_id": "t2", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/a.py", "content": "# 결론적으로"}}),
     ("pre md 인용", "context",{"hook_event_name": "PreToolUse", "session_id": "t4", "tool_name": "Write", "tool_input": {"file_path": "D:/proj/docs/a.md", "content": "사용자는 「알려 드립니다」를 거부했다."}}),
@@ -45,6 +47,18 @@ CASES = [
     ("남은 일 다음 문단의 목록은 항목이 아님", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 나중에: 통계 화면\n\n- 고른 까닭 하나'}),
     ("남은 일 코드 블록 안의 예시", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '모양은 이렇습니다.\n```\n남은 일: 전체 테스트\n```'}),
     ("남은 일 예시 뒤의 진짜 줄", "block", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '모양은 이렇습니다.\n```\n남은 일: 없음\n```\n\n남은 일: 전체 테스트'}),
+    ("남은 일 뜻 없는 번호", "block", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 실행 중: M9 방향 확인'}),
+    ("남은 일 뜻 없는 「3번」", "block", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 대기: 총무팀의 3번 재부팅 확인'}),
+    ("남은 일 괄호로 뜻을 붙인 번호", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 실행 중: D84(설치 언어 값) 확인'}),
+    ("남은 일 설명 뒤 괄호 안의 번호", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 나중에: 유스케이스 문서 쓰기(STORY-7-5)'}),
+    ("남은 일 제품 버전은 번호가 아님", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 실행 중: OPR3D V13 빌드'}),
+    ("남은 일 횟수는 번호가 아님", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 실행 중: 같은 test 를 3번 더 실행'}),
+    ("남은 일 여러 일을 쉼표로 이음", "block", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 나중에: 사진 확인, 설치본 설치, 워크트리 삭제'}),
+    ("남은 일 여러 일을 가운뎃점으로 이음", "block", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 나중에: 로그 주의 줄 아이콘 · 버튼 누름 · 어두운 알림 · 달력 확인'}),
+    ("남은 일 이어지는 문장", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 실행 중: 설치본 빌드. 끝나면 창 세 개를 확인하고, 다시 설치하고, 결과를 보냅니다'}),
+    ("남은 일 대상을 나열한 한 가지 일", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 사용자 결정: 「단면」, 「맞춤」, MCP 를 고객용 도구에 넣어도 되는지'}),
+    ("남은 일 고를 것이 없는 결정", "block", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 사용자 결정: 정보 창의 「제품 ID」 칸 처리'}),
+    ("남은 일 고를 것이 있는 결정", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 사용자 결정: 정보 창의 「제품 ID」 칸을 지울지 정하기'}),
     ("남은 일 두 번째 Stop", "pass", {'hook_event_name': 'Stop', 'session_id': 't7', 'last_assistant_message': '고쳤습니다.\n\n남은 일: 전체 테스트', 'stop_hook_active': True}),
     ("post 읽기 명령", "pass", {"hook_event_name": "PostToolUse", "session_id": "t6", "tool_name": "Bash", "tool_input": {"command": "git -C D:/proj log -3"}}),
     ("post 턴의 첫 수정", "context", {"hook_event_name": "PostToolUse", "session_id": "t6", "tool_name": "Edit", "tool_input": {"file_path": "a.py"}}),
@@ -59,9 +73,18 @@ shutil.rmtree(os.path.join(tempfile.gettempdir(), "korean_writing"), ignore_erro
 shutil.rmtree(os.path.join(tempfile.gettempdir(), "korean_writing_remaining"), ignore_errors=True)
 if os.path.exists(env["KOREAN_WRITING_LOG"]):
     os.remove(env["KOREAN_WRITING_LOG"])
+def run(data):
+    return subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(data, ensure_ascii=False).encode("utf-8"), capture_output=True, env=env)
+# 앞 경우가 남긴 세션 표시를 읽는 경우가 있어, 같은 세션의 경우는 차례대로 실행한다
+ORDERED = {"t3", "t4", "t6"}
+groups = {}
+for i, (_, _, data) in enumerate(CASES):
+    groups.setdefault(data["session_id"] if data["session_id"] in ORDERED else i, []).append(i)
+with ThreadPoolExecutor(6) as pool:
+    results = dict(pair for done in pool.map(lambda g: [(i, run(CASES[i][2])) for i in g], groups.values()) for pair in done)
 bad = 0
-for name, want, data in CASES:
-    r = subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(data, ensure_ascii=False).encode("utf-8"), capture_output=True, env=env)
+for i, (name, want, data) in enumerate(CASES):
+    r = results[i]
     out = r.stdout.decode("utf-8").strip()
     got = "pass"
     if out:
