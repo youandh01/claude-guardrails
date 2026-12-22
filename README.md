@@ -3,7 +3,7 @@
 Claude Code 에이전트가 지킬 규칙과, 글 · 문서를 다루는 skill 을 모은 레포입니다. 한 달 동안 세션을 회고하며 같은 지시를 되풀이한 것을 골라, 지침 문서로 적거나 hook 으로 강제했습니다. 어느 프로젝트에서나 씁니다.
 
 ## 들어 있는 것
-- `rules/agent-rules.md`: 전역 지침 5줄. 주장에 근거 표시(measured · inferred · guess)를 붙이고, 확인 결과를 VERIFIED · NOT VERIFIED · INCONCLUSIVE 로 말하고, 파일을 고친 턴은 답의 끝에 「남은 일」을 이유와 함께 적게 합니다.
+- `rules/agent-rules.md`: 전역 지침 7줄. 주장에 근거 표시(measured · inferred · guess)를 붙이고, 확인 결과를 VERIFIED · NOT VERIFIED · INCONCLUSIVE 로 말하고, 파일을 고친 턴은 답의 끝에 「남은 일」을 이유와 함께 적게 합니다. 요청받은 일은 미루지 않고 끝내고, 찾은 큰 문제는 지금 할지 나중에 할지 버릴지 매번 묻게 합니다.
 - `skills/korean-writing/SKILL.md`: 한국어 글을 AI 티 나지 않게 쓰는 skill. 원칙, 글 종류별 모양, 쓰지 않는 표현, 고치는 절차, 고쳐 쓴 예시를 담습니다.
 - `skills/doc-curator/`: 문서를 쓰거나 정리할 때 읽는 skill. 코드나 데이터를 보면 알 수 있는 것은 쓰지 않고, 이유 · 버린 대안 · 제약처럼 원본으로 알 수 없는 것만 남깁니다. 문서 종류마다 양식이 `assets/templates/` 에 있습니다(ADR · PRD · FRD · 용어집 · backlog · 보고서 등).
   - 에이전트는 작업할 때마다 코드에 이미 있는 내용을 옮겨 적고, 계획서를 저장소에 남기고, 바뀐 경과를 문서에 적습니다. 이런 문서는 코드가 바뀌면 틀린 문서가 되고, 다음 에이전트가 그 문서를 믿고 일합니다. 그래서 문서의 수와 내용을 줄이는 규칙을 둡니다.
