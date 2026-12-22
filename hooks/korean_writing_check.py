@@ -2,6 +2,8 @@
 
 Stop        : 에이전트의 마지막 답에 막는 표현이 있거나 답이 거의 영어면 다시 쓰게 한다.
               파일을 고친 턴인데 답에 「남은 일:」 줄이 없어도 다시 쓰게 한다.
+              「남은 일」의 항목에 남긴 이유(REASONS)가 없으면 그 일을 하거나 이유를 붙이게 한다. 항목 하나에 두 일을
+              묶어 적은 것과 거짓 이유는 보지 못한다.
 PreToolUse  : 글 파일(Edit · Write)에 막는 표현을 새로 넣으면 저장을 막는다.
               막지 않을 때는 세션의 첫 한국어 글 저장에 원칙을, 다시 볼 표현이 있으면 그 목록을 붙인다.
 PostToolUse : 턴에서 처음 파일을 고치거나 commit 하면 「남은 일:」 줄을 미리 알린다. 답을 다 쓴 뒤 Stop 이
@@ -44,8 +46,17 @@ WARN = [
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 COMMIT_CMD = re.compile(r"\bgit\b[^|;&\n]*\s(?:commit|merge)\b|\s--merge\b")
 REMAINING = re.compile(r"^\s*(?:\*\*)?남은 일(?:\*\*)?\s*:", re.M)
-REMAINING_NOTE = ("이 턴은 파일을 고쳤다. 답을 끝낼 때 마지막에 「남은 일: …」 한 줄을 둔다. "
-                  "요청 중 아직 안 한 것 · 확인하지 못한 것 · 사용자가 정할 것을 적고, 없으면 「남은 일: 없음」.")
+REASONS = ("사용자 결정", "대기", "나중에", "실행 중")
+REASON = re.compile(r"^\W*(?:%s)\W*:\W*\w" % "|".join(REASONS))
+BULLET = re.compile(r"^\s{0,3}(?:[-*+]|\d+[.)])\s+(.*)$")
+REMAINING_FORM = ("「남은 일: 없음」, 하나면 「남은 일: <이유>: <할 일>」, 여럿이면 「남은 일:」 아래에 "
+                  "「- <이유>: <할 일>」을 한 줄에 하나씩. 이유는 넷뿐이다: 사용자 결정(사용자가 정하거나 직접 해야 함) · "
+                  "대기(다른 사람의 답이나 외부 사건. 누구의 무엇인지 적는다) · 나중에(사용자가 나중에 하자고 함) · "
+                  "실행 중(지금 background 에서 돌고 있음)")
+REMAINING_NOTE = ("이 턴은 파일을 고쳤다. 지금 할 수 있는 일은 끝내고 답한다. 답의 마지막에 「남은 일」을 둔다. 모양: "
+                  + REMAINING_FORM + ".")
+UNFINISHED = ("「남은 일」에 이유 없이 남긴 일이 있다. 지금 할 수 있는 일이면 이유를 붙이지 말고 그 일을 끝낸 뒤 다시 답하라. "
+              "정말 이어 갈 수 없는 일에만 이유를 붙인다. 모양: " + REMAINING_FORM + ".\n이유가 없는 항목:\n")
 PRINCIPLES = (
     "사람이 읽을 한국어 글을 쓰고 있다. korean-writing skill 원칙: 결론 먼저 · 한 문장에 한 가지 · "
     "업계에서 실제로 쓰는 말(우리말로 지어내지도, 영어를 직역하지도 않는다) · 사물을 사람처럼 쓰지 않는다 · "
@@ -138,6 +149,30 @@ def turn_changed_files(transcript_path):
     return False
 
 
+def items_without_reason(text):
+    """마지막 「남은 일」에서 이유가 없는 항목들. 「남은 일」이 없거나 「없음」이면 빈 목록."""
+    text = re.sub(r"```.*?(?:```|\Z)", " ", text, flags=re.S)
+    found = list(REMAINING.finditer(text))
+    if not found:
+        return []
+    head, *lines = text[found[-1].end():].split("\n")
+    head = head.strip(" \t\r*")
+    if re.fullmatch(r"없음[.。]?", head):
+        return []
+    items = [head] if head else []
+    if not head and lines and not lines[0].strip():
+        lines = lines[1:]
+    for line in lines:
+        bullet = BULLET.match(line)
+        if bullet:
+            items.append(bullet.group(1).strip())
+        elif not line.strip() or not line.startswith((" ", "\t")):
+            break
+    if not items:
+        return ["(「남은 일:」 뒤가 비어 있음)"]
+    return [item for item in items if not REASON.match(item)]
+
+
 def remaining_mark(data):
     return os.path.join(tempfile.gettempdir(), "korean_writing_remaining", data.get("session_id") or "none")
 
@@ -164,19 +199,25 @@ def on_stop(data):
     body = strip_quoted(text, prose=True)
     hits = find(BLOCK, body)
     if not REMAINING.search(text) and turn_changed_files(data.get("transcript_path") or ""):
-        hits.append(("남은 일", "파일을 고친 턴인데 남은 일 줄이 없음", "답 끝에 「남은 일: …」 또는 「남은 일: 없음」 한 줄을 더한다"))
+        hits.append(("남은 일", "파일을 고친 턴인데 남은 일 줄이 없음", "답 끝에 더한다. 모양: " + REMAINING_FORM + ""))
     hangul = len(re.findall(r"[가-힣]", body))
     latin = len(re.findall(r"[A-Za-z]", body))
     if hangul + latin > 300 and hangul / (hangul + latin) < 0.3:
         hits.append(("영문 비율", "답이 거의 영어", "한국어로 다시 쓴다"))
     warns = find(WARN, body)
+    reasons = []
+    if hits:
+        reasons.append("마지막 답이 korean-writing skill 에 맞지 않는다. 내용은 그대로 두고, 아래만 고친 답을 짧게 다시 써라.\n"
+                       + block_lines(hits))
+    left = items_without_reason(text)
+    if left:
+        reasons.append(UNFINISHED + "\n".join("- " + item[:120] for item in left))
+        hits.append(("남은 일 이유", "남은 일에 이유가 없음", "끝내거나 이유를 붙인다"))
     if data.get("stop_hook_active") or not hits:
         log("Stop", data, hits + warns, False, text=body)
         return
     log("Stop", data, hits + warns, True, text=body)
-    print(json.dumps({"decision": "block", "reason":
-        "마지막 답이 korean-writing skill 에 맞지 않는다. 내용은 그대로 두고, 아래만 고친 답을 짧게 다시 써라.\n"
-        + block_lines(hits)}, ensure_ascii=False))
+    print(json.dumps({"decision": "block", "reason": "\n\n".join(reasons)}, ensure_ascii=False))
 
 
 def on_pre_tool(data):
