@@ -4,6 +4,7 @@ Stop        : 에이전트의 마지막 답에 막는 표현이 있거나 답이
               파일을 고친 턴인데 답에 「남은 일:」 줄이 없어도 다시 쓰게 한다.
               「남은 일」의 항목에 남긴 이유(REASONS)가 없으면 그 일을 하거나 이유를 붙이게 한다. 거짓 이유는 보지 못한다.
               항목만 읽고 무슨 일인지 알 수 없으면(unclear) 풀어 쓰게 한다.
+              ANNOUNCE 와 SEVERAL 은 맞는 말도 자주 잡아 답에서는 기록만 한다.
 PreToolUse  : 글 파일(Edit · Write)에 막는 표현을 새로 넣으면 저장을 막는다.
               막지 않을 때는 세션의 첫 한국어 글 저장에 원칙을, 다시 볼 표현이 있으면 그 목록을 붙인다.
 PostToolUse : 턴에서 처음 파일을 고치거나 commit 하면 「남은 일:」 줄을 미리 알린다. 답을 다 쓴 뒤 Stop 이
@@ -23,13 +24,15 @@ TEXT_EXT = {".cpp", ".h", ".hpp", ".rc", ".js", ".mjs", ".ts", ".html", ".md", "
 SKIP_PATH = re.compile(r"[\\/](tests?|korean-writing|prompt-reports)[\\/]|korean_writing_check", re.I)
 
 # (정규식, 이유, 대신 쓸 말)
+# 에이전트가 자기 할 일을 말하는 답에서는 맞는 말이다. 파일을 저장할 때만 막는다.
+ANNOUNCE = (r"알려\s?드립니다", "창 · 프로그램이 사람처럼 말함", "사실만 쓴다")
 BLOCK = [
-    (r"알려\s?드립니다", "창 · 프로그램이 사람처럼 말함", "사실만 쓴다"),
+    ANNOUNCE,
     (r"그대로 두시면 됩니다", "안심시키는 말", "뺀다"),
     (r"되는 채로|채로 켜지", "번역투", "~될 때"),
     (r"몸통|곁 프로그램|얇은 층|잇는 선|뿌리 문서|못 박", "지어낸 비유어", "그 분야에서 쓰는 말"),
     (r"단추", "영어를 피하려 지어낸 말", "버튼"),
-    (r"하시기 바랍니다|(?<!주)(?<!주 )십시오", "명령은 「~해 주십시오」 하나", "~해 주십시오"),
+    (r"하시기 바랍니다|(?<!주)(?<!주 )(?<!마)십시오", "명령은 「~해 주십시오」 하나(금지는 「~지 마십시오」)", "~해 주십시오"),
     (r"결론적으로|종합하면|핵심은 다음과 같|라고 할 수 있습니다|하는 것이 중요합니다", "AI 상투구", "빼고 바로 말한다"),
 ]
 WARN = [
@@ -59,6 +62,7 @@ CODE = re.compile(r"(?<![\w./-])(?:E\d{4}|(?:STORY|EPIC|ADR|FRD|PRD)-[\w-]*\d|(?
 ITEM_FORM = ("항목 하나에 일 하나만, 이 줄만 읽어도 무엇을 하는 일인지 알 수 있는 구절로 쓴다"
              "(「버튼 누름」 → 「버튼을 누를 때 작아지는지 설치된 창에서 보기」). 번호에는 괄호로 뜻을 붙이고, "
              "사용자가 정할 일은 무엇 가운데 고르는지 쓴다")
+SEVERAL = "여러 일을 한 줄에 이어 적음"
 UNCLEAR = "「남은 일」에 이 줄만 읽어서는 무슨 일인지 알 수 없는 항목이 있다. " + ITEM_FORM + ".\n고칠 항목:\n"
 REMAINING_NOTE = ("이 턴은 파일을 고쳤다. 지금 할 수 있는 일은 끝내고 답한다. 답의 마지막에 「남은 일」을 둔다. 모양: "
                   + REMAINING_FORM + ". " + ITEM_FORM + ".")
@@ -195,10 +199,10 @@ def unclear(item):
     by_comma = re.split(r",\s+", first)
     by_dot = re.split(r",\s+|\s·\s", first)
     sentence = re.search(r"[는할될을]지(?:\s|$)", first) or any(re.search(r"(?:[고며면서]|니다)$", x) for x in by_comma)
-    if (len(by_comma) >= 3 or len(by_dot) >= 4) and not sentence:
-        return "여러 일을 한 줄에 이어 적음"
     if "사용자 결정" in reason and re.search(r"(?:처리|검토|결정|정하기)$", first) and not re.search(r"[가-힣]지(?:\s|$)", first):
         return "무엇 가운데 고르는지 없음"
+    if (len(by_comma) >= 3 or len(by_dot) >= 4) and not sentence:
+        return SEVERAL
     return None
 
 
@@ -226,14 +230,14 @@ def on_stop(data):
         pass
     text = data.get("last_assistant_message") or ""
     body = strip_quoted(text, prose=True)
-    hits = find(BLOCK, body)
+    hits = [h for h in find(BLOCK, body) if h is not ANNOUNCE]
     if not REMAINING.search(text) and turn_changed_files(data.get("transcript_path") or ""):
         hits.append(("남은 일", "파일을 고친 턴인데 남은 일 줄이 없음", "답 끝에 더한다. 모양: " + REMAINING_FORM + ""))
     hangul = len(re.findall(r"[가-힣]", body))
     latin = len(re.findall(r"[A-Za-z]", body))
     if hangul + latin > 300 and hangul / (hangul + latin) < 0.3:
         hits.append(("영문 비율", "답이 거의 영어", "한국어로 다시 쓴다"))
-    warns = find(WARN, body)
+    warns = find([ANNOUNCE] + WARN, body)
     reasons = []
     if hits:
         reasons.append("마지막 답이 korean-writing skill 에 맞지 않는다. 내용은 그대로 두고, 아래만 고친 답을 짧게 다시 써라.\n"
@@ -243,6 +247,8 @@ def on_stop(data):
         reasons.append(UNFINISHED + "\n".join("- " + item[:120] for item in left))
         hits.append(("남은 일 이유", "남은 일에 이유가 없음", "끝내거나 이유를 붙인다"))
     vague = [(item, why) for item in remaining_items(text) if item not in left for why in [unclear(item)] if why]
+    warns += [("남은 일 설명", why, "한 줄에 하나씩 쓴다") for _, why in vague if why == SEVERAL]
+    vague = [(item, why) for item, why in vague if why != SEVERAL]
     if vague:
         reasons.append(UNCLEAR + "\n".join("- %s (%s)" % (item[:120], why) for item, why in vague))
         hits += [("남은 일 설명", why, "풀어 쓴다") for _, why in vague]
