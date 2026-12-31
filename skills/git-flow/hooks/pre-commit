@@ -4,7 +4,6 @@ case "$branch" in
   main|develop) ;;
   *) exit 0 ;;
 esac
-[ -f "$(git rev-parse --git-path MERGE_HEAD)" ] && exit 0
-echo "$branch 에는 직접 commit 하지 않습니다. 작업 branch 에서 commit 한 뒤 합쳐 주십시오." >&2
+echo "$branch 에는 직접 commit 하지 않습니다. PR 로 합쳐 주십시오." >&2
 echo "변경 옮기기: git switch -c fix/<이름> 으로 commit 한 뒤 git switch $branch" >&2
 exit 1
