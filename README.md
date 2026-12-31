@@ -10,7 +10,8 @@ Claude Code 에이전트가 지킬 규칙과, 글 · 문서를 다루는 skill �
 - `skills/domain-interviewer/`: 현업 담당자에게 파일 하나를 보내면, 담당자가 쓰는 AI 가 인터뷰어가 되어 업무 흐름과 불편한 곳을 담당자의 말로 받아 적습니다. 말하지 않은 것은 지어내지 않고 빈칸으로 둡니다.
   - 담당자에게 보낼 파일은 `domain-storytelling-interviewer.md`, 함께 보낼 안내문은 `전문가에게-보내는-안내.md` 입니다. Claude Code 가 아닌 다른 AI 에서도 씁니다.
   - `samples/` 의 문서는 가짜 담당자로 시험한 결과입니다. 실제 회사가 아닙니다.
-- `hooks/korean_writing_check.py`: 위 두 문서의 일부를 기계로 검사하는 hook.
+- `skills/git-flow/`: main(출시한 코드) · develop(다음 출시) · 작업 branch 로 일하는 skill. 여러 에이전트가 한 저장소에서 동시에 일할 때 서로의 합치기를 막지 않도록 작업마다 worktree 를 따로 씁니다. `hooks/pre-commit` 은 main 과 develop 에 직접 commit 하는 것을 막고, 저장소마다 복사해 씁니다.
+- `hooks/korean_writing_check.py`: `rules/agent-rules.md` 와 korean-writing 의 일부를 기계로 검사하는 hook.
   - 답을 끝낼 때(Stop): 쓰지 않는 표현이 있거나 답이 거의 영어면 한 번 다시 쓰게 합니다. 파일을 고치거나 commit 한 턴인데 「남은 일:」 줄이 없어도 다시 쓰게 합니다. 「남은 일」의 항목에 이유(사용자 결정 · 대기 · 나중에 · 실행 중)가 없으면 그 일을 끝내거나 이유를 붙이게 합니다. 이유가 사실인지는 보지 못합니다. 항목에 뜻풀이 없는 번호가 있거나, 여러 일을 한 줄에 이어 적었거나, 사용자가 무엇 가운데 고르는지 없으면 풀어 쓰게 합니다.
   - 글 파일을 저장할 때(PreToolUse): 쓰지 않는 표현을 새로 넣으면 저장을 막습니다. 문맥에 따라 맞을 수 있는 표현은 막지 않고 목록만 보여 줍니다.
 
@@ -21,7 +22,7 @@ Claude Code 에이전트가 지킬 규칙과, 글 · 문서를 다루는 skill �
    ```
    git clone https://github.com/youandh01/claude-guardrails.git
    ```
-2. skill 폴더(`korean-writing` · `doc-curator` · `domain-interviewer`)를 하나씩 잇습니다. 아래는 `korean-writing` 의 예입니다.
+2. skill 폴더(`korean-writing` · `doc-curator` · `domain-interviewer` · `git-flow`)를 하나씩 잇습니다. 아래는 `korean-writing` 의 예입니다.
    - Windows(관리자 권한 없이 됨): `cmd /c mklink /J "%USERPROFILE%\.claude\skills\korean-writing" "<레포>\skills\korean-writing"`
    - macOS · Linux: `ln -s <레포>/skills/korean-writing ~/.claude/skills/korean-writing`
 3. `~/.claude/CLAUDE.md` 에 지침을 불러오는 줄을 더합니다.
